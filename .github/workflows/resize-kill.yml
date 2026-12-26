@@ -1,0 +1,84 @@
+name: resize kill checks, x86_64
+
+on:
+  push:
+    branches: ['e2e/resize-kill-x86']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: resize-kill
+  cancel-in-progress: true
+
+env:
+  MASTER_SHA: 7de1ee24f5cf5998f60c1a4c85ace45927235918
+  CHANGE_SHA: 0cccd7173dc6008e33ae9291afdad7409fb8c917
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  suite:
+    name: go test -race, ${{ matrix.build }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [master, change]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ matrix.build == 'master' && env.MASTER_SHA || env.CHANGE_SHA }}
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go mod download
+      - run: go vet ./...
+      - name: go test -race ./..., as the project's CI runs it
+        env:
+          COCOON_STORM_WORKERS: "2"
+        run: |
+          go test -race -timeout 20m -count=1 -v ./... > $RUNNER_TEMP/test.log 2>&1 && rc=0 || rc=$?
+          grep -E '^(ok|FAIL|panic)|^ *--- FAIL|^--- (PASS|SKIP|FAIL): TestResize|^--- .*ExclusiveLease' $RUNNER_TEMP/test.log || true
+          {
+            echo "### go vet and go test -race ./..., ${{ matrix.build }}, $(uname -m)"
+            echo "exit $rc, ok packages $(grep -c '^ok' $RUNNER_TEMP/test.log), passed $(grep -cE '^ *--- PASS' $RUNNER_TEMP/test.log), failed $(grep -cE '^ *--- FAIL' $RUNNER_TEMP/test.log), skipped $(grep -cE '^ *--- SKIP' $RUNNER_TEMP/test.log)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ $rc = 0 ] || tail -n 400 $RUNNER_TEMP/test.log
+          exit $rc
+
+  vm:
+    name: ${{ matrix.backend }}, ${{ matrix.part }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [cloud-hypervisor, firecracker]
+        part: [round-1, round-2, round-3, singles]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.MASTER_SHA }}
+          path: src/master
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.CHANGE_SHA }}
+          path: src/change
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: src/change/go.mod
+          cache-dependency-path: src/change/go.sum
+      - name: Build both, install cocoon's dependencies, pull the guest image
+        run: bash resize-kill/setup.sh
+      - name: One guest boots and stops
+        run: sudo bash /share/smoke.sh ${{ matrix.backend }}
+      - name: Cases
+        run: sudo bash /share/matrix.sh ${{ matrix.backend }} ${{ matrix.part }}
+      - name: Report
+        if: always()
+        run: bash /share/report.sh ${{ matrix.backend }} ${{ matrix.part }} | tee -a "$GITHUB_STEP_SUMMARY"
