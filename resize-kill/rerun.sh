@@ -13,6 +13,6 @@ for _ in $(seq 1 100); do p=$(pgrep -f "^/usr/sbin/resize2fs .*$file" | head -1)
 t=$(now); PATH=$WORK/bin:$PATH $BIN vm resize $vm --storage 8T > $WORK/second.out 2>&1; rc=$?; took=$(since $t)
 while pgrep -f "^/usr/sbin/(e2fsck|resize2fs) .*$file" >/dev/null; do sleep 0.05; done
 n=$(tail -n +3 $TOOL_LOG | grep -c -v 'others=0'); m=$(tail -n +3 $TOOL_LOG | grep -c start); preen $file; r=$(recorded $vm)
-echo "descriptor 3 of the surviving resize2fs: $fd"; echo "second resize: exit $rc after ${took}s; $n of its $m tools started beside a live one; disk $disk, problems left $left; recorded size ${r}G"
+echo "descriptor 3 of the surviving resize2fs: $fd"; echo "second resize: exit $rc after ${took}s; $n of its $m tools started beside a live one; disk $disk, problems left $left; recorded size ${r}G"; [ $rc = 0 ] || tail -q -n 2 $WORK/second.out $WORK/e2fsck.out $WORK/resize2fs.out
 need "exit of the second resize" $rc 0; need "tools of the second resize" $m 2; need "tools started beside a live one" $n 0; need disk "$disk" consistent; need "problems left" "$left" 0; need "recorded size" $r 8192; verdict
 $BIN vm rm --force $vm >/dev/null 2>&1; rm -rf $WORK

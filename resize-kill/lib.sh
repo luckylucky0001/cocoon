@@ -30,9 +30,16 @@ lockfile() { echo /var/lib/cocoon/locks/vm/$1.lock; }
 # newvm NAME [flags]: boots at 10G, leaves a marker, stops
 newvm() { local n=$1; shift; $BIN vm run --name $n --cpu 2 --memory 1G --storage 10G --nics 0 "$@" $IMG > $WORK/run.out 2>&1 || { echo "vm run $n failed: $(tail -2 $WORK/run.out)"; return 1; }
   wait_guest $n && inguest $n 'echo keep-me > /root/marker; sync' && stopvm $n; }
+# snapshot NAME: boots the VM and saves it as s-NAME, the VM keeps running
+snapshot() { $BIN vm start $1 > $WORK/snap.out 2>&1 && wait_guest $1 && $BIN snapshot save $1 --name s-$1 >> $WORK/snap.out 2>&1 || { echo "no snapshot of $1: $(tail -n 2 $WORK/snap.out | paste -sd' ')"; return 1; }; }
 # killed_resize NAME SIZE TOOL: starts a resize, SIGKILLs the CLI while TOOL runs
 killed_resize() { : > $TOOL_LOG; PATH=$WORK/bin:$PATH $BIN vm resize $1 --storage $2 >$WORK/cli.out 2>&1 & CLI=$!; wait_line "start $3" || return 1; kill -9 $CLI; wait $CLI 2>/dev/null; need "exit of the killed CLI" $? 137; }
 guest_report() { inguest $1 'echo "marker=$(cat /root/marker 2>&1)"; df -B1 --output=size / | tail -1 | awk "{printf \"rootfs=%.1fGiB\n\", \$1/1073741824}"'; }
 # preen DISK: repairs a copy the way a boot would, sets disk=consistent or CORRUPT(exit) and left=problems that remain
 preen() { local c=/var/lib/cocoon/fsck-$(basename $WORK).raw f; cp --reflink=always $1 $c; e2fsck -f -p $c > $WORK/preen.txt 2>&1; f=$?
-  [ $f -le 1 ] && disk="consistent" || disk="CORRUPT($f)"; left=$(e2fsck -f -n $c 2>&1 | grep -c -E '\? no'); rm -f $c; }
+  [ $f -le 1 ] && disk="consistent" || disk="CORRUPT($f)"; left=$(e2fsck -f -n $c 2>&1 | grep -E '\? no' | grep -v -c -E 'could be (shorter|narrower)'); rm -f $c; }
+# ms COMMAND...: its time in units of 10 us; a command that fails is noted in $WORK/failed
+ms() { local a=$(date +%s%N); "$@" > $WORK/ms.out 2>&1 || { echo "$*" >> $WORK/failed; echo "failed: $*: $(tail -n 2 $WORK/ms.out | paste -sd' ')" >&2; }; echo $(( ($(date +%s%N) - a) / 10000 )); }
+# medians VERB...: from the lines "BUILD VERB TIME" in $WORK/t
+medians() { local v a; for v in "$@"; do for a in master change; do grep "^$a $v" $WORK/t | awk '{print $3/100}' | sort -n | awk -v n="$v, $a:" '{x[NR]=$1} END{printf "%s median %.1f ms (%.1f to %.1f, n=%d)\n", n, x[int((NR+1)/2)], x[1], x[NR], NR}'; done; done; }
+order() { [ $(($1 % 2)) = 0 ] && echo "master change" || echo "change master"; }

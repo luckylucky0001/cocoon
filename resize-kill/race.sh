@@ -17,11 +17,11 @@ echo "CLI killed after $(writes) writes of resize2fs"
 t=$(now); $BIN vm start $vm > $WORK/start.out 2>&1; rc=$?; r=$(running)
 echo "start: exit $rc after $(since $t)s; writes done by then: $(writes); resize2fs still running: $r"; need "exit of start" $rc 0; need "resize2fs running when start returned" $r 0
 t=$(now); if wait_guest $vm; then echo "guest answers after $(since $t)s"
-inguest $vm 'mkdir -p /root/d; for i in $(seq 1 40); do head -c 2000000 /dev/urandom > /root/d/$i; done; sync; cd /root/d && sha256sum * > /root/sums; sync' 2>&1 | tail -2; echo "guest wrote 80 MB; resize2fs still running: $(running)"; else tail -3 $WORK/start.out; fi
+w=$(inguest $vm 'mkdir -p /root/d; for i in $(seq 1 40); do head -c 2000000 /dev/urandom > /root/d/$i; done; sync; cd /root/d && sha256sum * > /root/sums && sync && echo written' 2>&1 | tail -n 2 | paste -sd' '); echo "80 MB in the guest: ${w:=no answer in 60 s}; resize2fs still running: $(running)"; need "80 MB in the guest" "$w" written; else tail -3 $WORK/start.out; fi
 for _ in $(seq 1 1200); do [ "$(running)" = 0 ] && break; sleep 0.1; done
 echo "resize2fs made $(writes) writes in total; guest: $(guest_report $vm | paste -sd' ')"
 inguest $vm 'dmesg | grep -E "EXT4-fs (error|warning)" | head -3' 2>/dev/null | sed 's/^/guest dmesg: /'
 stopvm $vm; preen $file; echo "disk $disk, problems left after the automatic repair: $left"; need disk "$disk" consistent; need "problems left" "$left" 0
-$BIN vm start $vm >/dev/null 2>&1; n=0; if wait_guest $vm; then n=$(inguest $vm 'cd /root/d && sha256sum -c /root/sums 2>/dev/null | grep -c OK'); fi
+$BIN vm start $vm > $WORK/start.out 2>&1 || tail -n 2 $WORK/start.out; n=0; if wait_guest $vm; then n=$(inguest $vm 'cd /root/d && sha256sum -c /root/sums 2>/dev/null | grep -c OK'); fi
 echo "after a reboot: ${n:-0} of 40 files intact"; need "files intact" "${n:-0}" 40; verdict
 $BIN vm rm --force $vm >/dev/null 2>&1; rm -rf $WORK
