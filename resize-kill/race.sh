@@ -7,7 +7,7 @@ echo "start resize2fs" >> $TOOL_LOG
 strace -f -o $WORK/strace.out -e trace=pwrite64 -e inject=pwrite64:delay_enter=$DELAY /usr/sbin/resize2fs "\$@"
 EOS
 chmod +x $WORK/bin/resize2fs
-writes() { grep -c pwrite64 $WORK/strace.out 2>/dev/null || true; }
+writes() { local n; n=$(grep -c pwrite64 $WORK/strace.out 2>/dev/null); echo ${n:-0}; } # 0 before strace has made its file
 running() { pgrep -c -f "^/usr/sbin/resize2fs .*$file" || true; }
 PATH=$WORK/bin:$PATH $BIN vm resize $vm --storage 20G >$WORK/cli.out 2>&1 & CLI=$!
 wait_line 'start resize2fs' || exit 1
