@@ -58,7 +58,7 @@ jobs:
       fail-fast: false
       matrix:
         backend: [cloud-hypervisor, firecracker]
-        part: [round-1, round-2, round-3, singles]
+        part: [round-1, round-2, round-3, singles, cost]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/checkout@v7.0.1

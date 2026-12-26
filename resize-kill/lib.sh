@@ -40,6 +40,8 @@ preen() { local c=/var/lib/cocoon/fsck-$(basename $WORK).raw f; cp --reflink=alw
   [ $f -le 1 ] && disk="consistent" || disk="CORRUPT($f)"; left=$(e2fsck -f -n $c 2>&1 | grep -E '\? no' | grep -v -c -E 'could be (shorter|narrower)'); rm -f $c; }
 # ms COMMAND...: its time in units of 10 us; a command that fails is noted in $WORK/failed
 ms() { local a=$(date +%s%N); "$@" > $WORK/ms.out 2>&1 || { echo "$*" >> $WORK/failed; echo "failed: $*: $(tail -n 2 $WORK/ms.out | paste -sd' ')" >&2; }; echo $(( ($(date +%s%N) - a) / 10000 )); }
-# medians VERB...: from the lines "BUILD VERB TIME" in $WORK/t
-medians() { local v a; for v in "$@"; do for a in master change; do grep "^$a $v" $WORK/t | awk '{print $3/100}' | sort -n | awk -v n="$v, $a:" '{x[NR]=$1} END{printf "%s median %.1f ms (%.1f to %.1f, n=%d)\n", n, x[int((NR+1)/2)], x[1], x[NR], NR}'; done; done; }
+# medians VERB...: from the lines "BUILD VERB TIME" in $WORK/t; the two builds of a round are a pair, the interval is the one of the sign test
+medians() { local v a; for v in "$@"; do
+  for a in master change; do awk -v a=$a -v v=$v '$1==a && $2==v {print $3/100}' $WORK/t | sort -n | awk -v n="$v, $a:" '{x[NR]=$1} END{printf "%s median %.1f ms (%.1f to %.1f, n=%d)\n", n, (x[int((NR+1)/2)]+x[int(NR/2)+1])/2, x[1], x[NR], NR}'; done
+  awk -v v=$v '$2==v {n[$1]++; x[$1,n[$1]]=$3/100} END{for(i=1; i<=n["change"]; i++) print x["change",i]-x["master",i]}' $WORK/t | sort -n | awk -v v=$v '{d[NR]=$1} END{lo=int((NR-1.96*sqrt(NR))/2); if(lo<1) lo=1; printf "%s, change minus master: median %+.1f ms (95%% interval %+.1f to %+.1f)\n", v, (d[int((NR+1)/2)]+d[int(NR/2)+1])/2, d[lo], d[NR+1-lo]}'; done; }
 order() { [ $(($1 % 2)) = 0 ] && echo "master change" || echo "change master"; }
